@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual Environment
+.venv/
+venv/
+env/
+
+# Environment secrets — NEVER commit
+.env
+
+# Large data files
+data/raw/*.csv
+data/raw/*.zip
+data/interim/
+data/processed/
+
+# Trained model artifacts (large binary files)
+models/*.joblib
+models/*.pkl
+models/*.json
+
+# Reports/figures (auto-generated)
+reports/figures/*.png
+reports/figures/*.pdf
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+notebooks/.ipynb_checkpoints/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db

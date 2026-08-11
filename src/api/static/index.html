@@ -1,0 +1,910 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fraud Detection Engine — Real-Time Transaction Scoring</title>
+    <meta name="description" content="Real-time financial fraud detection dashboard powered by XGBoost ML and rule-based pre-screening.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #080c14;
+            --surface: rgba(13, 19, 33, 0.85);
+            --surface-raised: rgba(20, 28, 46, 0.9);
+            --border: rgba(255,255,255,0.07);
+            --border-active: rgba(59,130,246,0.5);
+            --blue: #3b82f6;
+            --blue-dim: rgba(59,130,246,0.12);
+            --green: #10b981;
+            --green-dim: rgba(16,185,129,0.12);
+            --yellow: #f59e0b;
+            --yellow-dim: rgba(245,158,11,0.12);
+            --red: #ef4444;
+            --red-dim: rgba(239,68,68,0.12);
+            --orange: #f97316;
+            --orange-dim: rgba(249,115,22,0.12);
+            --purple: #8b5cf6;
+            --text: #f1f5f9;
+            --text-muted: #94a3b8;
+            --text-dim: #64748b;
+            --shadow: 0 8px 32px rgba(0,0,0,0.4);
+            --radius: 14px;
+            --radius-sm: 8px;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: 'Inter', -apple-system, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            background-image:
+                radial-gradient(ellipse at 10% 0%, rgba(59,130,246,0.07) 0%, transparent 55%),
+                radial-gradient(ellipse at 90% 100%, rgba(139,92,246,0.05) 0%, transparent 50%);
+        }
+
+        /* ---- Header ---- */
+        header {
+            border-bottom: 1px solid var(--border);
+            background: rgba(8,12,20,0.9);
+            backdrop-filter: blur(16px);
+            padding: 0.9rem 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .logo-icon {
+            width: 34px; height: 34px;
+            background: linear-gradient(135deg, var(--blue), var(--purple));
+            border-radius: 9px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 1rem;
+            box-shadow: 0 0 18px rgba(59,130,246,0.35);
+        }
+
+        .logo-text { font-size: 1.05rem; font-weight: 600; letter-spacing: -0.02em; }
+        .logo-sub { font-size: 0.7rem; color: var(--text-dim); font-weight: 400; margin-top: 1px; }
+
+        .header-right {
+            display: flex;
+            align-items: center;
+            gap: 1.25rem;
+            font-size: 0.82rem;
+            color: var(--text-muted);
+        }
+
+        .threshold-chip {
+            background: var(--blue-dim);
+            border: 1px solid rgba(59,130,246,0.25);
+            color: var(--blue);
+            padding: 0.3rem 0.7rem;
+            border-radius: 20px;
+            font-size: 0.78rem;
+            font-weight: 500;
+        }
+
+        .online-badge {
+            display: flex; align-items: center; gap: 0.45rem;
+            background: var(--green-dim);
+            border: 1px solid rgba(16,185,129,0.25);
+            color: var(--green);
+            padding: 0.3rem 0.75rem;
+            border-radius: 20px;
+            font-weight: 500;
+        }
+
+        .pulse-dot {
+            width: 7px; height: 7px;
+            background: var(--green);
+            border-radius: 50%;
+            box-shadow: 0 0 6px var(--green);
+            animation: pulse 2s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%,100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.5; transform: scale(1.2); }
+        }
+
+        /* ---- Layout ---- */
+        main {
+            max-width: 1260px;
+            margin: 2rem auto;
+            padding: 0 1.5rem 3rem;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1.5rem;
+        }
+
+        @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 1.5rem;
+            box-shadow: var(--shadow);
+            backdrop-filter: blur(20px);
+        }
+
+        .card-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.25rem;
+            padding-bottom: 0.9rem;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .card-title {
+            font-size: 0.95rem;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .tag {
+            font-size: 0.7rem;
+            font-weight: 500;
+            padding: 0.2rem 0.55rem;
+            border-radius: 20px;
+            color: var(--text-muted);
+            background: rgba(255,255,255,0.05);
+            border: 1px solid var(--border);
+        }
+
+        /* ---- Presets ---- */
+        .presets {
+            display: flex;
+            gap: 0.45rem;
+            flex-wrap: wrap;
+            margin-bottom: 1.25rem;
+            align-items: center;
+        }
+
+        .presets-label { font-size: 0.75rem; color: var(--text-dim); }
+
+        .preset {
+            background: rgba(255,255,255,0.03);
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            padding: 0.32rem 0.7rem;
+            border-radius: 6px;
+            font-size: 0.75rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+        .preset:hover {
+            background: var(--blue-dim);
+            border-color: rgba(59,130,246,0.3);
+            color: var(--text);
+        }
+
+        /* ---- Form ---- */
+        .form-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.85rem;
+        }
+
+        .form-group { display: flex; flex-direction: column; gap: 0.3rem; }
+        .form-group.full { grid-column: span 2; }
+
+        .field-label {
+            font-size: 0.74rem;
+            font-weight: 500;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+
+        .field-note {
+            font-size: 0.67rem;
+            color: var(--text-dim);
+            font-weight: 400;
+            font-style: italic;
+        }
+
+        input, select {
+            background: rgba(0,0,0,0.35);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 0.6rem 0.8rem;
+            color: var(--text);
+            font-family: inherit;
+            font-size: 0.875rem;
+            transition: border-color 0.15s, box-shadow 0.15s;
+            width: 100%;
+        }
+
+        input:focus, select:focus {
+            outline: none;
+            border-color: var(--border-active);
+            box-shadow: 0 0 0 3px rgba(59,130,246,0.1);
+        }
+
+        input.error-field {
+            border-color: var(--red);
+            box-shadow: 0 0 0 3px rgba(239,68,68,0.1);
+        }
+
+        .inline-warning {
+            display: none;
+            font-size: 0.72rem;
+            color: var(--red);
+            margin-top: 0.2rem;
+            font-weight: 500;
+        }
+        .inline-warning.show { display: block; }
+
+        /* ---- Dest balance section ---- */
+        .dest-balance-section {
+            display: contents;
+            transition: all 0.3s;
+        }
+
+        .dest-balance-section.hidden-section > * {
+            display: none !important;
+        }
+
+        /* ---- Type Context Banner ---- */
+        .type-context {
+            grid-column: span 2;
+            background: var(--blue-dim);
+            border: 1px solid rgba(59,130,246,0.2);
+            border-radius: var(--radius-sm);
+            padding: 0.55rem 0.85rem;
+            font-size: 0.76rem;
+            color: var(--text-muted);
+            display: flex;
+            align-items: flex-start;
+            gap: 0.5rem;
+        }
+
+        .type-context .context-icon { font-size: 0.9rem; flex-shrink: 0; margin-top: 0.05rem; }
+
+        /* ---- Submit Button ---- */
+        .submit-btn {
+            margin-top: 1.25rem;
+            width: 100%;
+            background: linear-gradient(135deg, #2563eb, #1d4ed8);
+            color: white;
+            border: none;
+            padding: 0.8rem;
+            border-radius: 10px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            cursor: pointer;
+            box-shadow: 0 4px 16px rgba(37,99,235,0.35);
+            transition: transform 0.1s, box-shadow 0.15s, opacity 0.15s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+        }
+        .submit-btn:hover { transform: translateY(-1px); box-shadow: 0 6px 22px rgba(37,99,235,0.45); }
+        .submit-btn:active { transform: translateY(0); }
+        .submit-btn.loading { opacity: 0.7; pointer-events: none; }
+
+        /* ---- Gauge ---- */
+        .results-center {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 0.5rem 0 1rem;
+        }
+
+        .gauge-wrap {
+            position: relative;
+            width: 190px;
+            height: 110px;
+            margin-bottom: 0.75rem;
+        }
+
+        .gauge-bg { fill: none; stroke: rgba(255,255,255,0.07); stroke-width: 14; }
+        .gauge-arc {
+            fill: none;
+            stroke: var(--green);
+            stroke-width: 14;
+            stroke-linecap: round;
+            stroke-dasharray: 283;
+            stroke-dashoffset: 283;
+            transition: stroke-dashoffset 0.7s ease, stroke 0.3s ease;
+        }
+
+        .gauge-pct {
+            position: absolute;
+            bottom: 0; left: 50%;
+            transform: translateX(-50%);
+            font-size: 2rem;
+            font-weight: 700;
+            letter-spacing: -0.04em;
+        }
+
+        .action-pill {
+            padding: 0.45rem 1.4rem;
+            border-radius: 20px;
+            font-weight: 700;
+            font-size: 0.85rem;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            margin-bottom: 1rem;
+        }
+        .pill-allow   { background: var(--green-dim); border: 1px solid rgba(16,185,129,0.4); color: var(--green); }
+        .pill-review  { background: var(--yellow-dim); border: 1px solid rgba(245,158,11,0.4); color: var(--yellow); }
+        .pill-block   { background: var(--red-dim); border: 1px solid rgba(239,68,68,0.5); color: var(--red); }
+
+        /* ---- Metrics Row ---- */
+        .metrics-row {
+            width: 100%;
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 0.65rem;
+            margin-bottom: 1.25rem;
+        }
+
+        .metric-cell {
+            background: rgba(0,0,0,0.2);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 0.65rem 0.5rem;
+            text-align: center;
+        }
+        .metric-label { font-size: 0.68rem; color: var(--text-dim); font-weight: 500; }
+        .metric-val   { font-size: 1rem; font-weight: 700; margin-top: 0.2rem; }
+
+        /* ---- Feature Table ---- */
+        .section-title {
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: var(--text-dim);
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            margin-bottom: 0.6rem;
+        }
+
+        .feat-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.81rem;
+            margin-bottom: 1.25rem;
+        }
+        .feat-table th {
+            text-align: left;
+            padding: 0.4rem 0.6rem;
+            font-size: 0.7rem;
+            font-weight: 500;
+            color: var(--text-dim);
+            border-bottom: 1px solid var(--border);
+        }
+        .feat-table td {
+            padding: 0.45rem 0.6rem;
+            border-bottom: 1px solid rgba(255,255,255,0.03);
+            color: var(--text-muted);
+        }
+
+        .status-ok     { color: var(--green); font-weight: 500; }
+        .status-warn   { color: var(--yellow); font-weight: 600; }
+        .status-alert  { color: var(--red); font-weight: 700; }
+
+        /* ---- Rule Violations Panel ---- */
+        #rule-panel { display: none; margin-top: 0; }
+        #rule-panel.has-violations { display: block; }
+
+        .rule-list { display: flex; flex-direction: column; gap: 0.5rem; }
+
+        .rule-card {
+            border-radius: var(--radius-sm);
+            padding: 0.65rem 0.85rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.2rem;
+            border-left: 3px solid transparent;
+        }
+        .rule-card.CRITICAL {
+            background: rgba(239,68,68,0.07);
+            border-color: var(--red);
+        }
+        .rule-card.HIGH {
+            background: rgba(249,115,22,0.07);
+            border-color: var(--orange);
+        }
+        .rule-card.MEDIUM {
+            background: rgba(245,158,11,0.07);
+            border-color: var(--yellow);
+        }
+
+        .rule-card-head {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .rule-badge {
+            font-size: 0.65rem;
+            font-weight: 700;
+            padding: 0.15rem 0.45rem;
+            border-radius: 4px;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+        .badge-CRITICAL { background: rgba(239,68,68,0.2); color: var(--red); }
+        .badge-HIGH     { background: rgba(249,115,22,0.2); color: var(--orange); }
+        .badge-MEDIUM   { background: rgba(245,158,11,0.2); color: var(--yellow); }
+
+        .rule-id { font-size: 0.7rem; font-weight: 600; color: var(--text-dim); }
+        .rule-name { font-size: 0.82rem; font-weight: 600; }
+        .rule-desc { font-size: 0.75rem; color: var(--text-muted); line-height: 1.4; }
+        .rule-trigger { font-size: 0.7rem; color: var(--text-dim); font-family: monospace; margin-top: 0.1rem; }
+
+        .override-banner {
+            display: none;
+            background: rgba(239,68,68,0.1);
+            border: 1px solid rgba(239,68,68,0.3);
+            border-radius: var(--radius-sm);
+            padding: 0.6rem 0.85rem;
+            font-size: 0.8rem;
+            color: var(--red);
+            font-weight: 600;
+            margin-bottom: 0.75rem;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        .override-banner.show { display: flex; }
+
+        /* ---- Spinner ---- */
+        .spinner {
+            width: 16px; height: 16px;
+            border: 2px solid rgba(255,255,255,0.3);
+            border-top-color: white;
+            border-radius: 50%;
+            animation: spin 0.7s linear infinite;
+            display: none;
+        }
+        .spinner.show { display: block; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="logo">
+        <div class="logo-icon">🛡️</div>
+        <div>
+            <div class="logo-text">Fraud Detection Engine</div>
+            <div class="logo-sub">Rule Engine + XGBoost • v2.0</div>
+        </div>
+    </div>
+    <div class="header-right">
+        <div class="threshold-chip">Threshold: <strong id="hdr-threshold">0.99</strong></div>
+        <div class="online-badge">
+            <div class="pulse-dot"></div>
+            <span>Inference API Online</span>
+        </div>
+    </div>
+</header>
+
+<main>
+
+    <!-- ====== LEFT: Transaction Input ====== -->
+    <section class="card">
+        <div class="card-head">
+            <div class="card-title">💳 Transaction Evaluator</div>
+            <span class="tag">Real-Time Scoring</span>
+        </div>
+
+        <div class="presets">
+            <span class="presets-label">Quick Presets:</span>
+            <button class="preset" onclick="applyPreset('legit')">✅ Legitimate Payment</button>
+            <button class="preset" onclick="applyPreset('fraud_transfer')">🚨 Fraudulent Transfer</button>
+            <button class="preset" onclick="applyPreset('fraud_cashout')">💸 Fraud Cash-Out</button>
+            <button class="preset" onclick="applyPreset('overdraft')">⛔ Overdraft Attempt</button>
+        </div>
+
+        <form id="tx-form">
+            <div class="form-grid">
+
+                <!-- Type -->
+                <div class="form-group">
+                    <label class="field-label" for="type">Transaction Type</label>
+                    <select id="type" required onchange="onTypeChange()">
+                        <option value="TRANSFER">TRANSFER</option>
+                        <option value="CASH_OUT">CASH_OUT</option>
+                        <option value="PAYMENT" selected>PAYMENT</option>
+                        <option value="CASH_IN">CASH_IN</option>
+                        <option value="DEBIT">DEBIT</option>
+                    </select>
+                </div>
+
+                <!-- Amount -->
+                <div class="form-group">
+                    <label class="field-label" for="amount">Amount ($)</label>
+                    <input type="number" id="amount" step="0.01" value="150.00" required
+                           oninput="validateOverdraft()">
+                    <div id="overdraft-warning" class="inline-warning">⚠️ Amount exceeds origin balance — will trigger overdraft rule</div>
+                </div>
+
+                <!-- Type Context -->
+                <div id="type-context" class="type-context">
+                    <span class="context-icon">ℹ️</span>
+                    <span id="type-context-text">Loading type description...</span>
+                </div>
+
+                <!-- Origin -->
+                <div class="form-group">
+                    <label class="field-label" for="nameOrig">Origin Account</label>
+                    <input type="text" id="nameOrig" value="C123456789" required>
+                </div>
+
+                <div class="form-group">
+                    <label class="field-label" for="oldbalanceOrg">Origin Balance Before ($)</label>
+                    <input type="number" id="oldbalanceOrg" step="0.01" value="5000.00" required
+                           oninput="validateOverdraft()">
+                </div>
+
+                <div class="form-group">
+                    <label class="field-label" for="newbalanceOrig">Origin Balance After ($)</label>
+                    <input type="number" id="newbalanceOrig" step="0.01" value="4850.00" required>
+                </div>
+
+                <!-- Destination Account (always shown) -->
+                <div class="form-group">
+                    <label class="field-label" for="nameDest">
+                        Destination Account
+                        <span id="dest-type-note" class="field-note"></span>
+                    </label>
+                    <input type="text" id="nameDest" value="M987654321" required>
+                </div>
+
+                <!-- Dest balance fields — only shown for TRANSFER -->
+                <div id="dest-bal-section" class="dest-balance-section hidden-section">
+                    <div class="form-group">
+                        <label class="field-label" for="oldbalanceDest">Dest Balance Before ($)</label>
+                        <input type="number" id="oldbalanceDest" step="0.01" value="0.00">
+                    </div>
+                    <div class="form-group">
+                        <label class="field-label" for="newbalanceDest">Dest Balance After ($)</label>
+                        <input type="number" id="newbalanceDest" step="0.01" value="0.00">
+                    </div>
+                </div>
+
+            </div>
+
+            <button type="submit" class="submit-btn" id="submit-btn">
+                <div class="spinner" id="spinner"></div>
+                <span id="submit-label">Evaluate Transaction Risk</span>
+            </button>
+        </form>
+    </section>
+
+    <!-- ====== RIGHT: Results Panel ====== -->
+    <section class="card">
+        <div class="card-head">
+            <div class="card-title">⚡ Risk Assessment</div>
+            <span id="tx-id" class="tag">ID: Pending...</span>
+        </div>
+
+        <!-- Gauge -->
+        <div class="results-center">
+            <div class="gauge-wrap">
+                <svg width="190" height="110" viewBox="0 0 190 110">
+                    <path class="gauge-bg" d="M 15 95 A 80 80 0 0 1 175 95"/>
+                    <path id="gauge-arc" class="gauge-arc" d="M 15 95 A 80 80 0 0 1 175 95"/>
+                </svg>
+                <div id="gauge-pct" class="gauge-pct">0.0%</div>
+            </div>
+            <div id="action-pill" class="action-pill pill-allow">ALLOW</div>
+        </div>
+
+        <!-- Metrics -->
+        <div class="metrics-row">
+            <div class="metric-cell">
+                <div class="metric-label">Fraud Prob</div>
+                <div id="m-prob" class="metric-val">0.0000</div>
+            </div>
+            <div class="metric-cell">
+                <div class="metric-label">Risk Level</div>
+                <div id="m-risk" class="metric-val">LOW</div>
+            </div>
+            <div class="metric-cell">
+                <div class="metric-label">Latency</div>
+                <div id="m-latency" class="metric-val">-- ms</div>
+            </div>
+        </div>
+
+        <!-- Balance Feature Highlights -->
+        <div class="section-title">Balance Consistency</div>
+        <table class="feat-table">
+            <thead>
+                <tr>
+                    <th>Feature</th>
+                    <th>Error Delta</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>Origin Balance Delta</td>
+                    <td id="f-orig-err">$0.00</td>
+                    <td id="f-orig-st" class="status-ok">Consistent</td>
+                </tr>
+                <tr>
+                    <td>Dest Balance Delta</td>
+                    <td id="f-dest-err">$0.00</td>
+                    <td id="f-dest-st" class="status-ok">Consistent</td>
+                </tr>
+                <tr>
+                    <td>Account Drained</td>
+                    <td id="f-drained">False</td>
+                    <td id="f-drained-st" class="status-ok">Normal</td>
+                </tr>
+            </tbody>
+        </table>
+
+        <!-- Rule Violations Panel -->
+        <div id="rule-panel">
+            <div id="override-banner" class="override-banner">
+                🚫 <span>CRITICAL rule violation — ML decision overridden to BLOCK</span>
+            </div>
+            <div class="section-title">Rule Engine Violations</div>
+            <div id="rule-list" class="rule-list"></div>
+        </div>
+
+    </section>
+</main>
+
+<script>
+    // ------- Type metadata -------
+    const TYPE_META = {
+        TRANSFER: {
+            context: "Peer-to-peer transfer between two customer accounts. Destination balance tracking is active — both origin and destination balances must be provided.",
+            destNote: "Customer account (C...)",
+            showDestBal: true
+        },
+        CASH_OUT: {
+            context: "Cash withdrawal via an agent or ATM. Destination is a cash-agent account — destination balances are not tracked in this dataset and are always 0.",
+            destNote: "Agent account (C...)",
+            showDestBal: false
+        },
+        PAYMENT: {
+            context: "Payment to a merchant. Destination is a merchant account (M...) — merchant internal balances are not tracked and are always 0 in this dataset.",
+            destNote: "Merchant account (M...)",
+            showDestBal: false
+        },
+        CASH_IN: {
+            context: "Cash deposit via an agent. Destination balance is not tracked for agent accounts in this dataset.",
+            destNote: "Agent account",
+            showDestBal: false
+        },
+        DEBIT: {
+            context: "Direct debit or standing order. Destination balance is not tracked.",
+            destNote: "External account",
+            showDestBal: false
+        }
+    };
+
+    // ------- Presets -------
+    const PRESETS = {
+        legit: {
+            type: 'PAYMENT', amount: 150.00,
+            nameOrig: 'C123456789', oldbalanceOrg: 5000.00, newbalanceOrig: 4850.00,
+            nameDest: 'M987654321', oldbalanceDest: 0, newbalanceDest: 0
+        },
+        fraud_transfer: {
+            type: 'TRANSFER', amount: 350000.00,
+            nameOrig: 'C888123456', oldbalanceOrg: 350000.00, newbalanceOrig: 0.00,
+            nameDest: 'C777987654', oldbalanceDest: 0.00, newbalanceDest: 0.00
+        },
+        fraud_cashout: {
+            type: 'CASH_OUT', amount: 220000.00,
+            nameOrig: 'C555444333', oldbalanceOrg: 220000.00, newbalanceOrig: 0.00,
+            nameDest: 'C111222333', oldbalanceDest: 0, newbalanceDest: 0
+        },
+        overdraft: {
+            type: 'CASH_OUT', amount: 100000.00,
+            nameOrig: 'C888123456', oldbalanceOrg: 1000.00, newbalanceOrig: 0.00,
+            nameDest: 'C777987654', oldbalanceDest: 0, newbalanceDest: 0
+        }
+    };
+
+    function applyPreset(key) {
+        const p = PRESETS[key];
+        if (!p) return;
+        document.getElementById('type').value = p.type;
+        document.getElementById('amount').value = p.amount;
+        document.getElementById('nameOrig').value = p.nameOrig;
+        document.getElementById('oldbalanceOrg').value = p.oldbalanceOrg;
+        document.getElementById('newbalanceOrig').value = p.newbalanceOrig;
+        document.getElementById('nameDest').value = p.nameDest;
+        document.getElementById('oldbalanceDest').value = p.oldbalanceDest;
+        document.getElementById('newbalanceDest').value = p.newbalanceDest;
+        onTypeChange();
+        validateOverdraft();
+    }
+
+    function onTypeChange() {
+        const type = document.getElementById('type').value;
+        const meta = TYPE_META[type] || TYPE_META.PAYMENT;
+        const destSection = document.getElementById('dest-bal-section');
+        const contextEl = document.getElementById('type-context-text');
+        const destNote = document.getElementById('dest-type-note');
+
+        contextEl.textContent = meta.context;
+        destNote.textContent = meta.destNote;
+
+        if (meta.showDestBal) {
+            destSection.classList.remove('hidden-section');
+        } else {
+            destSection.classList.add('hidden-section');
+            document.getElementById('oldbalanceDest').value = 0;
+            document.getElementById('newbalanceDest').value = 0;
+        }
+        validateOverdraft();
+    }
+
+    function validateOverdraft() {
+        const amount = parseFloat(document.getElementById('amount').value) || 0;
+        const oldBal = parseFloat(document.getElementById('oldbalanceOrg').value) || 0;
+        const warning = document.getElementById('overdraft-warning');
+        const amtInput = document.getElementById('amount');
+        if (amount > oldBal && oldBal > 0) {
+            warning.classList.add('show');
+            amtInput.classList.add('error-field');
+        } else {
+            warning.classList.remove('show');
+            amtInput.classList.remove('error-field');
+        }
+    }
+
+    // ------- Submit -------
+    document.getElementById('tx-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        const btn = document.getElementById('submit-btn');
+        const spinner = document.getElementById('spinner');
+        const label = document.getElementById('submit-label');
+        btn.classList.add('loading');
+        spinner.classList.add('show');
+        label.textContent = 'Evaluating...';
+
+        const payload = {
+            step: 1,
+            type: document.getElementById('type').value,
+            amount: parseFloat(document.getElementById('amount').value),
+            nameOrig: document.getElementById('nameOrig').value,
+            oldbalanceOrg: parseFloat(document.getElementById('oldbalanceOrg').value),
+            newbalanceOrig: parseFloat(document.getElementById('newbalanceOrig').value),
+            nameDest: document.getElementById('nameDest').value,
+            oldbalanceDest: parseFloat(document.getElementById('oldbalanceDest').value) || 0,
+            newbalanceDest: parseFloat(document.getElementById('newbalanceDest').value) || 0
+        };
+
+        try {
+            const res = await fetch('/api/v1/predict', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!res.ok) {
+                const err = await res.json();
+                alert('API Error: ' + (err.detail || 'Prediction failed'));
+                return;
+            }
+
+            const data = await res.json();
+            renderResult(data);
+        } catch (err) {
+            alert('Cannot reach API server. Ensure uvicorn is running on port 8000.');
+        } finally {
+            btn.classList.remove('loading');
+            spinner.classList.remove('show');
+            label.textContent = 'Evaluate Transaction Risk';
+        }
+    });
+
+    // ------- Render -------
+    function renderResult(r) {
+        // Header threshold
+        document.getElementById('hdr-threshold').textContent = r.decision_threshold.toFixed(4);
+        document.getElementById('tx-id').textContent = `ID: ${r.transaction_id}`;
+
+        // Gauge
+        const probPct = (r.fraud_probability * 100).toFixed(1);
+        document.getElementById('gauge-pct').textContent = `${probPct}%`;
+        const arc = document.getElementById('gauge-arc');
+        arc.style.strokeDashoffset = 283 - (283 * r.fraud_probability);
+
+        // Pill
+        const pill = document.getElementById('action-pill');
+        pill.textContent = r.action.replace(/_/g, ' ');
+        pill.className = 'action-pill';
+        if (r.action === 'ALLOW')                { arc.style.stroke = 'var(--green)';  pill.classList.add('pill-allow'); }
+        else if (r.action === 'FLAG_FOR_REVIEW')  { arc.style.stroke = 'var(--yellow)'; pill.classList.add('pill-review'); }
+        else                                      { arc.style.stroke = 'var(--red)';    pill.classList.add('pill-block'); }
+
+        // Metrics
+        document.getElementById('m-prob').textContent    = r.fraud_probability.toFixed(4);
+        document.getElementById('m-risk').textContent    = r.risk_level;
+        document.getElementById('m-latency').textContent = `${r.execution_time_ms} ms`;
+
+        // Feature highlights
+        const origErr = r.feature_highlights.error_balance_orig;
+        const destErr = r.feature_highlights.error_balance_dest;
+        const drained = r.feature_highlights.orig_became_zero;
+        const txType  = r.feature_highlights.transaction_type;
+
+        document.getElementById('f-orig-err').textContent = `$${origErr.toFixed(2)}`;
+        setStatus('f-orig-st', Math.abs(origErr) > 0.01, 'MISMATCH', 'Consistent');
+
+        document.getElementById('f-dest-err').textContent = `$${destErr.toFixed(2)}`;
+        setStatus('f-dest-st', Math.abs(destErr) > 0.01, 'MISMATCH', 'Consistent');
+
+        document.getElementById('f-drained').textContent = drained ? 'TRUE' : 'FALSE';
+        const isDrainAlert = drained && (txType === 'TRANSFER' || txType === 'CASH_OUT');
+        setStatus('f-drained-st', isDrainAlert, 'DRAINED', 'Normal');
+
+        // Rule violations
+        renderRules(r.rule_violations, r.rule_override);
+    }
+
+    function setStatus(elId, isAlert, alertText, okText) {
+        const el = document.getElementById(elId);
+        el.textContent = isAlert ? alertText : okText;
+        el.className = isAlert ? 'status-alert' : 'status-ok';
+    }
+
+    function renderRules(violations, override) {
+        const panel = document.getElementById('rule-panel');
+        const list  = document.getElementById('rule-list');
+        const banner = document.getElementById('override-banner');
+
+        list.innerHTML = '';
+
+        if (!violations || violations.length === 0) {
+            panel.classList.remove('has-violations');
+            banner.classList.remove('show');
+            return;
+        }
+
+        panel.classList.add('has-violations');
+        banner.classList.toggle('show', override);
+
+        violations.forEach(v => {
+            const card = document.createElement('div');
+            card.className = `rule-card ${v.severity}`;
+            card.innerHTML = `
+                <div class="rule-card-head">
+                    <span class="rule-badge badge-${v.severity}">${v.severity}</span>
+                    <span class="rule-id">${v.rule_id}</span>
+                    <span class="rule-name">${v.rule_name}</span>
+                </div>
+                <div class="rule-desc">${v.description}</div>
+                <div class="rule-trigger">↳ ${v.triggered_value}</div>
+            `;
+            list.appendChild(card);
+        });
+    }
+
+    // Init on load
+    onTypeChange();
+    validateOverdraft();
+</script>
+</body>
+</html>
